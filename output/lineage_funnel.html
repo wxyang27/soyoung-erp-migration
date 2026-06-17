@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SoYoung DW 表级血缘漏斗图</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: #0a0e1a;
+  color: #e0e6ed;
+  overflow: hidden;
+  height: 100vh;
+}
+
+/* Top bar */
+.top-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(10, 14, 26, 0.95);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  padding: 12px 24px;
+  display: flex; align-items: center; justify-content: space-between;
+  backdrop-filter: blur(12px);
+}
+.top-bar h1 {
+  font-size: 18px; font-weight: 600;
+  background: linear-gradient(135deg, #4ade80, #22d3ee);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.top-bar .stats {
+  display: flex; gap: 20px; font-size: 13px; color: #8b95a5;
+}
+.top-bar .stats span { display: flex; align-items: center; gap: 4px; }
+.top-bar .stats .num { color: #4ade80; font-weight: 600; }
+
+/* Search */
+.search-box {
+  position: relative;
+}
+.search-box input {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px; padding: 6px 12px 6px 32px;
+  color: #e0e6ed; font-size: 13px; width: 240px;
+  outline: none; transition: border-color 0.2s;
+}
+.search-box input:focus {
+  border-color: rgba(74, 222, 128, 0.5);
+}
+.search-box svg {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px; fill: #8b95a5;
+}
+
+/* Legend */
+.legend {
+  position: fixed; bottom: 16px; left: 16px; z-index: 100;
+  background: rgba(10, 14, 26, 0.9);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 10px; padding: 14px 18px;
+  font-size: 12px; backdrop-filter: blur(12px);
+}
+.legend-title { font-weight: 600; margin-bottom: 8px; color: #8b95a5; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+.legend-item { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.legend-line { width: 20px; height: 2px; flex-shrink: 0; border-radius: 1px; }
+
+/* Info panel */
+.info-panel {
+  position: fixed; right: -400px; top: 56px; bottom: 0; width: 380px;
+  background: rgba(15, 20, 35, 0.98);
+  border-left: 1px solid rgba(255,255,255,0.08);
+  z-index: 99; transition: right 0.3s ease;
+  overflow-y: auto; padding: 20px;
+  backdrop-filter: blur(12px);
+}
+.info-panel.open { right: 0; }
+.info-panel .close-btn {
+  position: absolute; top: 12px; right: 12px;
+  background: none; border: none; color: #8b95a5;
+  cursor: pointer; font-size: 18px; padding: 4px 8px;
+  border-radius: 4px;
+}
+.info-panel .close-btn:hover { background: rgba(255,255,255,0.08); color: #e0e6ed; }
+.info-title {
+  font-size: 15px; font-weight: 600; margin-bottom: 4px;
+  word-break: break-all; line-height: 1.4;
+}
+.info-subtitle { font-size: 12px; color: #8b95a5; margin-bottom: 16px; }
+.info-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 11px; font-weight: 600; margin-right: 6px; margin-bottom: 6px;
+}
+.info-section { margin: 16px 0; }
+.info-section h3 {
+  font-size: 12px; color: #8b95a5; text-transform: uppercase;
+  letter-spacing: 1px; margin-bottom: 8px; font-weight: 600;
+}
+.info-list { list-style: none; }
+.info-list li {
+  padding: 6px 10px; margin: 3px 0;
+  background: rgba(255,255,255,0.03);
+  border-radius: 6px; font-size: 12px;
+  cursor: pointer; transition: background 0.15s;
+  word-break: break-all;
+}
+.info-list li:hover { background: rgba(74, 222, 128, 0.1); }
+.info-list li.bold-table { border-left: 2px solid #f59e0b; }
+.info-list li.core-table { border-left: 2px solid #4ade80; }
+
+/* Canvas area */
+#canvas {
+  width: 100%; height: 100vh; padding-top: 56px;
+  overflow: auto;
+}
+svg#lineage {
+  width: 100%; height: 100%;
+}
+
+/* Layer labels */
+.layer-label {
+  font-size: 13px; font-weight: 700; letter-spacing: 2px;
+  text-transform: uppercase; fill: rgba(255,255,255,0.15);
+}
+.layer-bg {
+  fill: rgba(255,255,255,0.015);
+  stroke: rgba(255,255,255,0.04);
+  stroke-width: 1;
+}
+
+/* Node styles */
+.node-group { cursor: pointer; }
+.node-rect {
+  rx: 5; ry: 5;
+  stroke-width: 1.5; transition: all 0.2s;
+}
+.node-text {
+  font-size: 9px; fill: #c8d0da;
+  pointer-events: none;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+}
+.node-group:hover .node-rect {
+  stroke-width: 2.5;
+  filter: brightness(1.3);
+}
+.node-group.highlighted .node-rect {
+  stroke-width: 3;
+  filter: brightness(1.5) drop-shadow(0 0 8px rgba(74,222,128,0.4));
+}
+.node-group.dimmed .node-rect { opacity: 0.15; }
+.node-group.dimmed .node-text { opacity: 0.15; }
+
+/* Edge styles */
+.edge-path {
+  fill: none; stroke-width: 1; opacity: 0.15;
+  transition: all 0.2s;
+}
+.edge-path.highlighted {
+  opacity: 0.8; stroke-width: 2.5;
+}
+.edge-path.dimmed { opacity: 0.03; }
+
+/* Bold/Core special styles */
+.node-bold .node-rect { stroke: #f59e0b !important; }
+.node-core .node-rect {
+  stroke: #4ade80 !important; stroke-width: 2.5 !important;
+  filter: drop-shadow(0 0 6px rgba(74,222,128,0.3));
+}
+.node-core .node-text { fill: #4ade80; font-weight: 700; }
+
+/* Tooltip */
+.tooltip {
+  position: fixed; z-index: 200;
+  background: rgba(20, 25, 40, 0.95);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 12px; pointer-events: none;
+  max-width: 320px; backdrop-filter: blur(8px);
+  display: none;
+}
+.tooltip .tt-name { font-weight: 600; margin-bottom: 4px; word-break: break-all; }
+.tooltip .tt-meta { color: #8b95a5; font-size: 11px; }
+
+/* Controls */
+.controls {
+  position: fixed; bottom: 16px; right: 16px; z-index: 100;
+  display: flex; gap: 8px;
+}
+.ctrl-btn {
+  background: rgba(10, 14, 26, 0.9);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px; padding: 8px 14px;
+  color: #8b95a5; font-size: 12px; cursor: pointer;
+  transition: all 0.2s; backdrop-filter: blur(8px);
+}
+.ctrl-btn:hover { background: rgba(74,222,128,0.1); color: #4ade80; border-color: rgba(74,222,128,0.3); }
+.ctrl-btn.active { background: rgba(74,222,128,0.15); color: #4ade80; border-color: rgba(74,222,128,0.4); }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <h1>SoYoung DW 表级血缘漏斗图</h1>
+  <div class="stats">
+    <span>表 <span class="num" id="stat-nodes">0</span></span>
+    <span>血缘边 <span class="num" id="stat-edges">0</span></span>
+    <span>关键表 <span class="num" id="stat-bold">0</span></span>
+    <span style="color:#4ade80">核心表 <span class="num" style="color:#4ade80">dwd_ord_..._cost_all_d</span></span>
+  </div>
+  <div class="search-box">
+    <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+    <input type="text" id="searchInput" placeholder="搜索表名..." autocomplete="off">
+  </div>
+</div>
+
+<div id="canvas">
+  <svg id="lineage"></svg>
+</div>
+
+<div class="legend">
+  <div class="legend-title">图层说明</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#6366f1"></div>ODS 原始数据层</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#8b5cf6"></div>DIM 维度层</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>DWD 明细层</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#06b6d4"></div>DWS 汇总层</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#10b981"></div>DM 集市层</div>
+  <div style="border-top:1px solid rgba(255,255,255,0.08); margin: 8px 0;"></div>
+  <div class="legend-title">表标记</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f59e0b"></div>加粗关键表</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#4ade80; box-shadow: 0 0 6px rgba(74,222,128,0.5)"></div>核心表 (Cost)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#475569"></div>普通表</div>
+</div>
+
+<div class="info-panel" id="infoPanel">
+  <button class="close-btn" onclick="closePanel()">&times;</button>
+  <div id="infoPanelContent"></div>
+</div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tt-name" id="tt-name"></div>
+  <div class="tt-meta" id="tt-meta"></div>
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" onclick="resetView()">重置视图</button>
+  <button class="ctrl-btn" id="btnCore" onclick="highlightCore()">聚焦核心表</button>
+  <button class="ctrl-btn" id="btnBold" onclick="highlightBold()">聚焦关键表</button>
+  <button class="ctrl-btn" onclick="fitToScreen()">适应屏幕</button>
+</div>
+
+<script>
+// ===== Embedded Data =====
+const DATA = {"nodes": {"soyoung_dw.dm_opt_qy_zm_tenant_report_all": {"id": "soyoung_dw.dm_opt_qy_zm_tenant_report_all", "short_name": "dm_opt_qy_zm_tenant_report_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_medicare_detail_all_d": {"id": "soyoung_dw.dm_opt_qy_medicare_detail_all_d", "short_name": "dm_opt_qy_medicare_detail_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_ware_tenant_stock_stats_all_d": {"id": "soyoung_dw.dm_ware_tenant_stock_stats_all_d", "short_name": "dm_ware_tenant_stock_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d": {"id": "soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d", "short_name": "dm_opt_qy_old_bring_new_cost_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.dws_qy_ware_entry_exit_stats_all_d": {"id": "soyoung_dw.dws_qy_ware_entry_exit_stats_all_d", "short_name": "dws_qy_ware_entry_exit_stats_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_sy_total_board_data_all_d": {"id": "soyoung_dw.dm_opt_sy_total_board_data_all_d", "short_name": "dm_opt_sy_total_board_data_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_ord_execution_tenant_vs_mon_stats_all_d": {"id": "soyoung_dw.dm_opt_qy_ord_execution_tenant_vs_mon_stats_all_d", "short_name": "dm_opt_qy_ord_execution_tenant_vs_mon_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qzy_finance_dashboard_d": {"id": "soyoung_dw.dm_opt_qzy_finance_dashboard_d", "short_name": "dm_opt_qzy_finance_dashboard_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_execution_stat_target_all_d": {"id": "soyoung_dw.dm_opt_qy_execution_stat_target_all_d", "short_name": "dm_opt_qy_execution_stat_target_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_ord_order_consultant_exe_num_d": {"id": "soyoung_dw.dm_ord_order_consultant_exe_num_d", "short_name": "dm_ord_order_consultant_exe_num_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.big_store_pay_all2": {"id": "soyoung_analysis.big_store_pay_all2", "short_name": "big_store_pay_all2", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_to_feishu_gross_margin_stat_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_gross_margin_stat_d", "short_name": "dm_income_analysis_to_feishu_gross_margin_stat_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d": {"id": "soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d", "short_name": "dwd_ord_order_qzy_settlement_fact_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_store_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_store_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_store_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d_temp": {"id": "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d_temp", "short_name": "dm_opt_qy_sphere_tenant_manage_monitor_d_temp", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_payment_online_all_d": {"id": "soyoung_dw.ods_db_financial_cw_payment_online_all_d", "short_name": "ods_db_financial_cw_payment_online_all_d", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_ware_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_ware_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_ware_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.dws_qy_sc_ware_stock_stats_all_d": {"id": "soyoung_dw.dws_qy_sc_ware_stock_stats_all_d", "short_name": "dws_qy_sc_ware_stock_stats_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_to_feishu_sy_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_sy_d", "short_name": "dm_income_analysis_to_feishu_sy_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d", "short_name": "dm_income_analysis_to_feishu_stock_stats_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d", "short_name": "dm_income_analysis_to_feishu_qy_hospital_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dm_income_analysis_to_feishu_qy_h": {"id": "soyoung_dw.dm_income_analysis_to_feishu_qy_h", "short_name": "dm_income_analysis_to_feishu_qy_h", "layer": "dm", "is_bold": true, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_crm_per_month_tenant_gather_m": {"id": "soyoung_dw.dm_opt_qy_crm_per_month_tenant_gather_m", "short_name": "dm_opt_qy_crm_per_month_tenant_gather_m", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_doctor_injection_exe_all": {"id": "soyoung_dw.dm_opt_qy_doctor_injection_exe_all", "short_name": "dm_opt_qy_doctor_injection_exe_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_coupon_operation_finance_stats": {"id": "soyoung_dw.dm_opt_qy_coupon_operation_finance_stats", "short_name": "dm_opt_qy_coupon_operation_finance_stats", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_sc_vendor_info_all_d": {"id": "soyoung_dw.dim_qy_sc_vendor_info_all_d", "short_name": "dim_qy_sc_vendor_info_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_opt_core_first_exe_customer_holo_flink_all": {"id": "soyoung_dw.dm_opt_core_first_exe_customer_holo_flink_all", "short_name": "dm_opt_core_first_exe_customer_holo_flink_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_standard_info_m_all": {"id": "soyoung_dw.dm_opt_qy_tenant_standard_info_m_all", "short_name": "dm_opt_qy_tenant_standard_info_m_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dws_qy_sc_financial_pss_stats_m": {"id": "soyoung_dw.dws_qy_sc_financial_pss_stats_m", "short_name": "dws_qy_sc_financial_pss_stats_m", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 2}, "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d": {"id": "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d", "short_name": "dwd_qy_ware_stock_detail_info_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 7}, "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d": {"id": "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d", "short_name": "dm_opt_qy_sphere_tenant_manage_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.big_store_verify_all5": {"id": "soyoung_analysis.big_store_verify_all5", "short_name": "big_store_verify_all5", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dws_opt_qy_finance_warehouse_income_diff_all_d": {"id": "soyoung_dw.dws_opt_qy_finance_warehouse_income_diff_all_d", "short_name": "dws_opt_qy_finance_warehouse_income_diff_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_second_channel_data_board_all_d": {"id": "soyoung_dw.dm_opt_second_channel_data_board_all_d", "short_name": "dm_opt_second_channel_data_board_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dws_inp_private_oneid_merge_topic": {"id": "soyoung_dw.dws_inp_private_oneid_merge_topic", "short_name": "dws_inp_private_oneid_merge_topic", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_user_monitor_d": {"id": "soyoung_dw.dm_opt_qy_user_monitor_d", "short_name": "dm_opt_qy_user_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dwd_opt_qy_visit_log_v2_all_d": {"id": "soyoung_dw.dwd_opt_qy_visit_log_v2_all_d", "short_name": "dwd_opt_qy_visit_log_v2_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d": {"id": "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d", "short_name": "dwd_qy_ware_restock_summary_detail_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 4}, "soyoung_dw.dm_opt_qy_area_tenant_resource_stats_all_d": {"id": "soyoung_dw.dm_opt_qy_area_tenant_resource_stats_all_d", "short_name": "dm_opt_qy_area_tenant_resource_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d": {"id": "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "short_name": "dwd_ord_order_qy_execution_record_cost_all_d", "layer": "dwd", "is_bold": true, "is_core": true, "downstream_count": 8, "upstream_count": 2}, "soyoung_analysis.big_store_meituan_all": {"id": "soyoung_analysis.big_store_meituan_all", "short_name": "big_store_meituan_all", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "short_name": "ods_db_xy_erp_cloud_pro_sys_business_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 5, "upstream_count": 0}, "soyoung_analysis.liansuo_user_info": {"id": "soyoung_analysis.liansuo_user_info", "short_name": "liansuo_user_info", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 9, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_resource_stats_m_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_resource_stats_m_all_d", "short_name": "dm_opt_qy_tenant_resource_stats_m_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_to_feishu_performance_stat_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_performance_stat_d", "short_name": "dm_income_analysis_to_feishu_performance_stat_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d", "short_name": "dm_income_analysis_to_feishu_qy_market_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d": {"id": "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d", "short_name": "dm_qy_item_system_sku_product_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 4}, "soyoung_dw.dm_inp_private_user_addc_fact_all_d": {"id": "soyoung_dw.dm_inp_private_user_addc_fact_all_d", "short_name": "dm_inp_private_user_addc_fact_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_db_groupbuy_tb_ns_order_stat": {"id": "soyoung_dw.dm_db_groupbuy_tb_ns_order_stat", "short_name": "dm_db_groupbuy_tb_ns_order_stat", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d": {"id": "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "short_name": "dwd_qy_sc_product_entry_exit_detail_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 7, "upstream_count": 2}, "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_h": {"id": "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_h", "short_name": "dwd_qy_sc_product_entry_exit_detail_all_h", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_analysis.dm_opt_qy_robot_income_rank": {"id": "soyoung_analysis.dm_opt_qy_robot_income_rank", "short_name": "dm_opt_qy_robot_income_rank", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_sc_warehouse_product_info_all_d": {"id": "soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "short_name": "dim_qy_sc_warehouse_product_info_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 7, "upstream_count": 2}, "soyoung_analysis.big_store_verify_all2": {"id": "soyoung_analysis.big_store_verify_all2", "short_name": "big_store_verify_all2", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 2, "upstream_count": 0}, "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d": {"id": "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d", "short_name": "dws_opt_qy_bus_ware_stock_stats_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 5}, "soyoung_dw.dm_opt_qy_staff_tenant_monitor_d": {"id": "soyoung_dw.dm_opt_qy_staff_tenant_monitor_d", "short_name": "dm_opt_qy_staff_tenant_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_h": {"id": "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_h", "short_name": "ods_db_financial_cw_warehouse_entry_exit_detail_all_h", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 0}, "soyoung_dw.dm_opt_qy_device_exe_stat_all_d": {"id": "soyoung_dw.dm_opt_qy_device_exe_stat_all_d", "short_name": "dm_opt_qy_device_exe_stat_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_warehouse_consistent_all_d": {"id": "soyoung_dw.ods_db_financial_cw_warehouse_consistent_all_d", "short_name": "ods_db_financial_cw_warehouse_consistent_all_d", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 0}, "soyoung_dw.dm_opt_qy_staff_monitor_d": {"id": "soyoung_dw.dm_opt_qy_staff_monitor_d", "short_name": "dm_opt_qy_staff_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_opt_sy_activity_board_data_all_d": {"id": "soyoung_dw.dm_opt_sy_activity_board_data_all_d", "short_name": "dm_opt_sy_activity_board_data_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant": {"id": "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant", "short_name": "dm_opt_qy_robot_income_rank_tenant", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dws_qy_finance_crm_execution_income_log_all_d": {"id": "soyoung_dw.dws_qy_finance_crm_execution_income_log_all_d", "short_name": "dws_qy_finance_crm_execution_income_log_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_core_hospital_monitor_d": {"id": "soyoung_dw.dm_opt_qy_core_hospital_monitor_d", "short_name": "dm_opt_qy_core_hospital_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_core_product_monitor_d": {"id": "soyoung_dw.dm_opt_qy_core_product_monitor_d", "short_name": "dm_opt_qy_core_product_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d", "short_name": "dm_opt_qy_tenant_resource_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_core_country_monitor_d": {"id": "soyoung_dw.dm_opt_qy_core_country_monitor_d", "short_name": "dm_opt_qy_core_country_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.big_store_channel_use": {"id": "soyoung_analysis.big_store_channel_use", "short_name": "big_store_channel_use", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_opt_qy_ware_stock_all_h": {"id": "soyoung_dw.dwd_opt_qy_ware_stock_all_h", "short_name": "dwd_opt_qy_ware_stock_all_h", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_warehouse_product_all_d": {"id": "soyoung_dw.ods_db_financial_cw_warehouse_product_all_d", "short_name": "ods_db_financial_cw_warehouse_product_all_d", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 0}, "soyoung_dw.dws_opt_qy_ord_execution_topic_all_d": {"id": "soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "short_name": "dws_opt_qy_ord_execution_topic_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 7, "upstream_count": 1}, "soyoung_dw.dm_qy_opt_customer_product_stats_all_d": {"id": "soyoung_dw.dm_qy_opt_customer_product_stats_all_d", "short_name": "dm_qy_opt_customer_product_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_qy_to_feishu_d": {"id": "soyoung_dw.dm_income_analysis_qy_to_feishu_d", "short_name": "dm_income_analysis_qy_to_feishu_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_income_analysis_to_feishu_qy_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_qy_d", "short_name": "dm_income_analysis_to_feishu_qy_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dws_opt_qy_gross_margin_stats_all_d": {"id": "soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "short_name": "dws_opt_qy_gross_margin_stats_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 9, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_user_satisfaction_monitor_all_d": {"id": "soyoung_dw.dm_opt_qy_user_satisfaction_monitor_all_d", "short_name": "dm_opt_qy_user_satisfaction_monitor_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_d_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_d_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_stock_d_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.dm_opt_qy_consultant_membership_stat_m_all_d": {"id": "soyoung_dw.dm_opt_qy_consultant_membership_stat_m_all_d", "short_name": "dm_opt_qy_consultant_membership_stat_m_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant_month": {"id": "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant_month", "short_name": "dm_opt_qy_robot_income_rank_tenant_month", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_user_channel_stat_all": {"id": "soyoung_dw.dm_opt_qy_user_channel_stat_all", "short_name": "dm_opt_qy_user_channel_stat_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_warehouse_consistent_all_d": {"id": "soyoung_dw.dim_qy_warehouse_consistent_all_d", "short_name": "dim_qy_warehouse_consistent_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid": {"id": "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid", "short_name": "dm_opt_qy_tenant_resource_stats_all_d_mid", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_alert_info_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_alert_info_all_d", "short_name": "dm_opt_qy_tenant_alert_info_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.dm_opt_qy_robot_income_rank_month": {"id": "soyoung_analysis.dm_opt_qy_robot_income_rank_month", "short_name": "dm_opt_qy_robot_income_rank_month", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_inp_private_oneid_product_preference_all_d": {"id": "soyoung_dw.dwd_inp_private_oneid_product_preference_all_d", "short_name": "dwd_inp_private_oneid_product_preference_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d": {"id": "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d", "short_name": "dm_opt_qy_business_kpi_achievement_mtd_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dws_qy_sc_financial_pss_stats_all_m": {"id": "soyoung_dw.dws_qy_sc_financial_pss_stats_all_m", "short_name": "dws_qy_sc_financial_pss_stats_all_m", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_daily_monitor_all_d": {"id": "soyoung_dw.dm_opt_qy_daily_monitor_all_d", "short_name": "dm_opt_qy_daily_monitor_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d", "short_name": "dm_opt_qy_tenant_stats_with_benchmark_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d": {"id": "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "short_name": "dm_opt_qy_ord_execution_stats_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 5, "upstream_count": 3}, "soyoung_dw.dm_opt_qy_market_info_d": {"id": "soyoung_dw.dm_opt_qy_market_info_d", "short_name": "dm_opt_qy_market_info_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 2}, "soyoung_dw.dm_inp_qy_mt_customer_stat_all_d": {"id": "soyoung_dw.dm_inp_qy_mt_customer_stat_all_d", "short_name": "dm_inp_qy_mt_customer_stat_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_analysis.big_store_verify_all4": {"id": "soyoung_analysis.big_store_verify_all4", "short_name": "big_store_verify_all4", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dm_opt_qy_tenant_evaluate_stat_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_evaluate_stat_all_d", "short_name": "dm_opt_qy_tenant_evaluate_stat_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_analysis.liucun_lg_info": {"id": "soyoung_analysis.liucun_lg_info", "short_name": "liucun_lg_info", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dws_opt_qy_core_summary_all_d": {"id": "soyoung_dw.dws_opt_qy_core_summary_all_d", "short_name": "dws_opt_qy_core_summary_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 5, "upstream_count": 1}, "soyoung_dw.dws_qy_finance_crm_execution_cost_log_all_d": {"id": "soyoung_dw.dws_qy_finance_crm_execution_cost_log_all_d", "short_name": "dws_qy_finance_crm_execution_cost_log_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_old_bring_new_city_details_label_all_d": {"id": "soyoung_dw.dm_opt_qy_old_bring_new_city_details_label_all_d", "short_name": "dm_opt_qy_old_bring_new_city_details_label_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_sc_sys_business_info_all_d": {"id": "soyoung_dw.dim_qy_sc_sys_business_info_all_d", "short_name": "dim_qy_sc_sys_business_info_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_user_execution_record_all_d": {"id": "soyoung_dw.dm_opt_qy_user_execution_record_all_d", "short_name": "dm_opt_qy_user_execution_record_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 29, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_execution_order_up_report_m_all": {"id": "soyoung_dw.dm_opt_qy_execution_order_up_report_m_all", "short_name": "dm_opt_qy_execution_order_up_report_m_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_qy_sc_receive_ware_detail_all_d": {"id": "soyoung_dw.dwd_qy_sc_receive_ware_detail_all_d", "short_name": "dwd_qy_sc_receive_ware_detail_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dim_qy_product_ware_relation_all_d": {"id": "soyoung_dw.dim_qy_product_ware_relation_all_d", "short_name": "dim_qy_product_ware_relation_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 2}, "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_d": {"id": "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_d", "short_name": "ods_db_financial_cw_warehouse_entry_exit_detail_all_d", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.dm_income_analysis_to_feishu_qy_h_v2": {"id": "soyoung_dw.dm_income_analysis_to_feishu_qy_h_v2", "short_name": "dm_income_analysis_to_feishu_qy_h_v2", "layer": "dm", "is_bold": true, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_stats_vs_with_benchmark_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_stats_vs_with_benchmark_all_d", "short_name": "dm_opt_qy_tenant_stats_vs_with_benchmark_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_activity_old_bring_new_kpi_all_d": {"id": "soyoung_dw.dm_opt_qy_activity_old_bring_new_kpi_all_d", "short_name": "dm_opt_qy_activity_old_bring_new_kpi_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qzy_fact_all_d": {"id": "soyoung_dw.dwd_ord_order_qzy_fact_all_d", "short_name": "dwd_ord_order_qzy_fact_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_c_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_c_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_stock_c_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_analysis.robot_qjty_achieve": {"id": "soyoung_analysis.robot_qjty_achieve", "short_name": "robot_qjty_achieve", "layer": null, "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dws_opt_qy_tenant_topic_d": {"id": "soyoung_dw.dws_opt_qy_tenant_topic_d", "short_name": "dws_opt_qy_tenant_topic_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 5, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_warehouse_product_all_h": {"id": "soyoung_dw.ods_db_financial_cw_warehouse_product_all_h", "short_name": "ods_db_financial_cw_warehouse_product_all_h", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 3, "upstream_count": 0}, "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h": {"id": "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h", "short_name": "dwd_ord_order_qy_execution_record_cost_all_h", "layer": "dwd", "is_bold": true, "is_core": false, "downstream_count": 2, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_old_bring_new_city_statistics_all_d": {"id": "soyoung_dw.dm_opt_qy_old_bring_new_city_statistics_all_d", "short_name": "dm_opt_qy_old_bring_new_city_statistics_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_exe_target_d": {"id": "soyoung_dw.dm_opt_qy_exe_target_d", "short_name": "dm_opt_qy_exe_target_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_analysis.dm_liansuo_user_info_key": {"id": "soyoung_analysis.dm_liansuo_user_info_key", "short_name": "dm_liansuo_user_info_key", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_qy_sc_restock_apply_detail_all_d": {"id": "soyoung_dw.dwd_qy_sc_restock_apply_detail_all_d", "short_name": "dwd_qy_sc_restock_apply_detail_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_mt_report_d": {"id": "soyoung_dw.dm_opt_qy_mt_report_d", "short_name": "dm_opt_qy_mt_report_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dm_opt_qy_core_city_monitor_d": {"id": "soyoung_dw.dm_opt_qy_core_city_monitor_d", "short_name": "dm_opt_qy_core_city_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_db_store_tb_crm_per_data_caliber_all_d": {"id": "soyoung_dw.dm_db_store_tb_crm_per_data_caliber_all_d", "short_name": "dm_db_store_tb_crm_per_data_caliber_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_channel_roi_stat_all_d": {"id": "soyoung_dw.dm_opt_qy_channel_roi_stat_all_d", "short_name": "dm_opt_qy_channel_roi_stat_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_income_analysis_to_feishu_hw_gross_margin_stat_d": {"id": "soyoung_dw.dm_income_analysis_to_feishu_hw_gross_margin_stat_d", "short_name": "dm_income_analysis_to_feishu_hw_gross_margin_stat_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_core_staff_monitor_d": {"id": "soyoung_dw.dm_opt_qy_core_staff_monitor_d", "short_name": "dm_opt_qy_core_staff_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_sc_ware_name_comparison_all_d": {"id": "soyoung_dw.dim_qy_sc_ware_name_comparison_all_d", "short_name": "dim_qy_sc_ware_name_comparison_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_qy_user_channel_target_result_all": {"id": "soyoung_dw.dm_qy_user_channel_target_result_all", "short_name": "dm_qy_user_channel_target_result_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d": {"id": "soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d", "short_name": "ods_db_xy_erp_cloud_pro_c_vendor_all_d", "layer": "ods", "is_bold": true, "is_core": false, "downstream_count": 2, "upstream_count": 0}, "soyoung_dw.dwd_fin_oa_payment_detail_all_d": {"id": "soyoung_dw.dwd_fin_oa_payment_detail_all_d", "short_name": "dwd_fin_oa_payment_detail_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d": {"id": "soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d", "short_name": "dwd_ord_order_qy_hw_execution_record_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 2, "upstream_count": 1}, "soyoung_dw.dws_opt_qy_gross_margin_stats_all_h": {"id": "soyoung_dw.dws_opt_qy_gross_margin_stats_all_h", "short_name": "dws_opt_qy_gross_margin_stats_all_h", "layer": "dws", "is_bold": true, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_ord_execution_data_comparison_all_d": {"id": "soyoung_dw.dm_opt_qy_ord_execution_data_comparison_all_d", "short_name": "dm_opt_qy_ord_execution_data_comparison_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qy_execution_record_all_d": {"id": "soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "short_name": "dwd_ord_order_qy_execution_record_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 27, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_user_execution_record_all_d_doris": {"id": "soyoung_dw.dm_opt_qy_user_execution_record_all_d_doris", "short_name": "dm_opt_qy_user_execution_record_all_d_doris", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dim_qy_sc_ware_info_all_d": {"id": "soyoung_dw.dim_qy_sc_ware_info_all_d", "short_name": "dim_qy_sc_ware_info_all_d", "layer": "dim", "is_bold": false, "is_core": false, "downstream_count": 7, "upstream_count": 1}, "soyoung_dw.dm_opt_sy_top_board_data_all_d": {"id": "soyoung_dw.dm_opt_sy_top_board_data_all_d", "short_name": "dm_opt_sy_top_board_data_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_consultant_monitor_all_d": {"id": "soyoung_dw.dm_opt_qy_consultant_monitor_all_d", "short_name": "dm_opt_qy_consultant_monitor_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_area_standard_info_m_all": {"id": "soyoung_dw.dm_opt_qy_area_standard_info_m_all", "short_name": "dm_opt_qy_area_standard_info_m_all", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_hw_report_info_all_d": {"id": "soyoung_dw.dm_opt_qy_hw_report_info_all_d", "short_name": "dm_opt_qy_hw_report_info_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dm_feishu_qy_core_kpi_all_d": {"id": "soyoung_dw.dm_feishu_qy_core_kpi_all_d", "short_name": "dm_feishu_qy_core_kpi_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d": {"id": "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d", "short_name": "dm_opt_qy_sku_operation_finance_stats_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 3}, "soyoung_dw.dm_persona_package_strategy_monitor_d": {"id": "soyoung_dw.dm_persona_package_strategy_monitor_d", "short_name": "dm_persona_package_strategy_monitor_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 1}, "soyoung_dw.ods_db_financial_cw_ns_youxiang_cost_all_d": {"id": "soyoung_dw.ods_db_financial_cw_ns_youxiang_cost_all_d", "short_name": "ods_db_financial_cw_ns_youxiang_cost_all_d", "layer": "ods", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 0}, "soyoung_dw.dm_opt_qy_user_hw_execution_record_all_d": {"id": "soyoung_dw.dm_opt_qy_user_hw_execution_record_all_d", "short_name": "dm_opt_qy_user_hw_execution_record_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}, "soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d": {"id": "soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "short_name": "dwd_ord_order_qy_total_execution_record_all_d", "layer": "dwd", "is_bold": false, "is_core": false, "downstream_count": 8, "upstream_count": 1}, "soyoung_dw.dm_opt_qy_tenant_service_stat_all_d": {"id": "soyoung_dw.dm_opt_qy_tenant_service_stat_all_d", "short_name": "dm_opt_qy_tenant_service_stat_all_d", "layer": "dm", "is_bold": false, "is_core": false, "downstream_count": 0, "upstream_count": 2}, "soyoung_dw.dws_opt_qy_ord_hw_execution_topic_all_d": {"id": "soyoung_dw.dws_opt_qy_ord_hw_execution_topic_all_d", "short_name": "dws_opt_qy_ord_hw_execution_topic_all_d", "layer": "dws", "is_bold": false, "is_core": false, "downstream_count": 1, "upstream_count": 1}}, "edges": [["soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d"], ["soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d", "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_c_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_d_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_ware_all_d", "soyoung_dw.dim_qy_sc_ware_info_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dim_qy_sc_ware_name_comparison_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dwd_qy_sc_receive_ware_detail_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dwd_qy_sc_restock_apply_detail_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d"], ["soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dim_qy_sc_warehouse_product_info_all_d"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dim_qy_warehouse_consistent_all_d"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dim_qy_product_ware_relation_all_d"], ["soyoung_dw.dim_qy_product_ware_relation_all_d", "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dws_qy_sc_financial_pss_stats_m"], ["soyoung_dw.dws_qy_sc_financial_pss_stats_m", "soyoung_dw.dws_qy_sc_financial_pss_stats_all_m"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h", "soyoung_dw.dm_income_analysis_to_feishu_qy_h"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h", "soyoung_dw.dws_opt_qy_gross_margin_stats_all_h"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_h", "soyoung_dw.dm_income_analysis_to_feishu_qy_h_v2"], ["soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dws_qy_finance_crm_execution_cost_log_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dws_qy_finance_crm_execution_income_log_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_analysis.big_store_verify_all2"], ["soyoung_analysis.big_store_verify_all2", "soyoung_analysis.big_store_verify_all4"], ["soyoung_analysis.big_store_verify_all2", "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dws_opt_qy_gross_margin_stats_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dws_opt_qy_ord_execution_topic_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_user_execution_record_all_d_doris"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_tenant_evaluate_stat_all_d"], ["soyoung_dw.dm_opt_qy_tenant_evaluate_stat_all_d", "soyoung_dw.dm_opt_qy_tenant_service_stat_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid"], ["soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid", "soyoung_dw.dm_opt_qy_area_tenant_resource_stats_all_d"], ["soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid", "soyoung_dw.dm_opt_qy_tenant_resource_stats_m_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d"], ["soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_ord_execution_data_comparison_all_d"], ["soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_ord_execution_tenant_vs_mon_stats_all_d"], ["soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_tenant_service_stat_all_d"], ["soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d"], ["soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d", "soyoung_dw.dm_opt_qy_tenant_stats_vs_with_benchmark_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dws_opt_qy_core_summary_all_d"], ["soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dm_opt_core_first_exe_customer_holo_flink_all"], ["soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dm_opt_qy_exe_target_d"], ["soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dm_opt_qy_staff_monitor_d"], ["soyoung_dw.dm_opt_qy_staff_monitor_d", "soyoung_dw.dm_opt_qy_core_staff_monitor_d"], ["soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dm_opt_qy_staff_tenant_monitor_d"], ["soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dws_opt_qy_tenant_topic_d"], ["soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dm_opt_qy_core_city_monitor_d"], ["soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dm_opt_qy_core_country_monitor_d"], ["soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dm_opt_qy_core_hospital_monitor_d"], ["soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d"], ["soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dm_opt_qy_user_execution_record_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank_month"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant_month"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_performance_stat_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_inp_qy_mt_customer_stat_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_activity_old_bring_new_kpi_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_area_standard_info_m_all"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_channel_roi_stat_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_consultant_membership_stat_m_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_coupon_operation_finance_stats"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_crm_per_month_tenant_gather_m"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_device_exe_stat_all_d"], ["soyoung_dw.dm_opt_qy_device_exe_stat_all_d", "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d"], ["soyoung_dw.dm_opt_qy_device_exe_stat_all_d", "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_doctor_injection_exe_all"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_execution_order_up_report_m_all"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_execution_stat_target_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_mt_report_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d"], ["soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d", "soyoung_dw.dm_opt_qy_old_bring_new_city_details_label_all_d"], ["soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d", "soyoung_dw.dm_opt_qy_old_bring_new_city_statistics_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d_temp"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_tenant_standard_info_m_all"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_user_channel_stat_all"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_sy_top_board_data_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_sy_total_board_data_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_qy_opt_customer_product_stats_all_d"], ["soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_qy_user_channel_target_result_all"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d", "soyoung_dw.dim_qy_sc_vendor_info_all_d"], ["soyoung_dw.dim_qy_sc_vendor_info_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d", "soyoung_dw.dwd_qy_sc_receive_ware_detail_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_c_store_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "soyoung_dw.dim_qy_sc_sys_business_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "soyoung_dw.dwd_qy_sc_restock_apply_detail_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], ["soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_product_all_d", "soyoung_dw.dim_qy_sc_warehouse_product_info_all_d"], ["soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dm_opt_qy_tenant_stats_vs_with_benchmark_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dws_opt_qy_finance_warehouse_income_diff_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dws_qy_finance_crm_execution_income_log_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dm_opt_qy_hw_report_info_all_d"], ["soyoung_dw.dm_opt_qy_hw_report_info_all_d", "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dwd_opt_qy_visit_log_v2_all_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d"], ["soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d", "soyoung_dw.dm_opt_qy_exe_target_d"], ["soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d", "soyoung_dw.dws_opt_qy_ord_hw_execution_topic_all_d"], ["soyoung_dw.dws_opt_qy_ord_hw_execution_topic_all_d", "soyoung_dw.dm_opt_qy_user_hw_execution_record_all_d"], ["soyoung_dw.dm_opt_qy_user_hw_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_hw_gross_margin_stat_d"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.big_store_channel_use"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.big_store_meituan_all"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.big_store_verify_all4"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.big_store_verify_all5"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.liansuo_user_info"], ["soyoung_analysis.liansuo_user_info", "soyoung_analysis.big_store_pay_all2"], ["soyoung_analysis.big_store_pay_all2", "soyoung_analysis.big_store_verify_all4"], ["soyoung_analysis.liansuo_user_info", "soyoung_analysis.dm_liansuo_user_info_key"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_income_analysis_to_feishu_qy_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_income_analysis_to_feishu_sy_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_opt_qy_market_info_d"], ["soyoung_dw.dm_opt_qy_market_info_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_opt_qy_mt_report_d"], ["soyoung_analysis.liansuo_user_info", "soyoung_dw.dm_opt_qy_user_monitor_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.liucun_lg_info"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_analysis.robot_qjty_achieve"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_feishu_qy_core_kpi_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_income_analysis_qy_to_feishu_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_income_analysis_to_feishu_sy_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_inp_private_user_addc_fact_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_consultant_monitor_all_d"], ["soyoung_dw.dm_opt_qy_consultant_monitor_all_d", "soyoung_dw.dm_db_store_tb_crm_per_data_caliber_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_core_product_monitor_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_daily_monitor_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_market_info_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_medicare_detail_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_user_monitor_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_user_satisfaction_monitor_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_qy_zm_tenant_report_all"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_second_channel_data_board_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_sy_activity_board_data_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_opt_sy_total_board_data_all_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_ord_order_consultant_exe_num_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dm_persona_package_strategy_monitor_d"], ["soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dwd_inp_private_oneid_product_preference_all_d"], ["soyoung_dw.dwd_inp_private_oneid_product_preference_all_d", "soyoung_dw.dws_inp_private_oneid_merge_topic"], ["soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dwd_ord_order_qzy_fact_all_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant_month"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_income_analysis_qy_to_feishu_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_income_analysis_to_feishu_gross_margin_stat_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_opt_qy_consultant_membership_stat_m_all_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d"], ["soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_tenant_alert_info_all_d"], ["soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_product_all_d", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dm_ware_tenant_stock_stats_all_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dws_qy_sc_financial_pss_stats_m"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dws_qy_sc_ware_stock_stats_all_d"], ["soyoung_dw.dws_qy_sc_ware_stock_stats_all_d", "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d"], ["soyoung_dw.dws_qy_sc_ware_stock_stats_all_d", "soyoung_dw.dm_ware_tenant_stock_stats_all_d"], ["soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dws_qy_ware_entry_exit_stats_all_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_product_all_h", "soyoung_dw.dwd_opt_qy_ware_stock_all_h"], ["soyoung_dw.ods_db_financial_cw_warehouse_product_all_h", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_h"], ["soyoung_dw.ods_db_financial_cw_warehouse_product_all_h", "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d"], ["soyoung_dw.ods_db_financial_cw_payment_online_all_d", "soyoung_dw.dwd_fin_oa_payment_detail_all_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_consistent_all_d", "soyoung_dw.dim_qy_product_ware_relation_all_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_consistent_all_d", "soyoung_dw.dim_qy_warehouse_consistent_all_d"], ["soyoung_dw.ods_db_financial_cw_ns_youxiang_cost_all_d", "soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d"], ["soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d", "soyoung_dw.dm_db_groupbuy_tb_ns_order_stat"], ["soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d", "soyoung_dw.dm_opt_qzy_finance_dashboard_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_d", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d"], ["soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_h", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h"], ["soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_h", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_h"]], "layer_nodes": {"ods": ["soyoung_dw.ods_db_financial_cw_ns_youxiang_cost_all_d", "soyoung_dw.ods_db_financial_cw_payment_online_all_d", "soyoung_dw.ods_db_financial_cw_warehouse_consistent_all_d", "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_d", "soyoung_dw.ods_db_financial_cw_warehouse_entry_exit_detail_all_h", "soyoung_dw.ods_db_financial_cw_warehouse_product_all_d", "soyoung_dw.ods_db_financial_cw_warehouse_product_all_h", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_c_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_d_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_store_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_ware_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d"], "dim": ["soyoung_dw.dim_qy_product_ware_relation_all_d", "soyoung_dw.dim_qy_sc_sys_business_info_all_d", "soyoung_dw.dim_qy_sc_vendor_info_all_d", "soyoung_dw.dim_qy_sc_ware_info_all_d", "soyoung_dw.dim_qy_sc_ware_name_comparison_all_d", "soyoung_dw.dim_qy_sc_warehouse_product_info_all_d", "soyoung_dw.dim_qy_warehouse_consistent_all_d"], "dwd": ["soyoung_dw.dwd_fin_oa_payment_detail_all_d", "soyoung_dw.dwd_inp_private_oneid_product_preference_all_d", "soyoung_dw.dwd_opt_qy_visit_log_v2_all_d", "soyoung_dw.dwd_opt_qy_ware_stock_all_h", "soyoung_dw.dwd_ord_order_qy_execution_record_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h", "soyoung_dw.dwd_ord_order_qy_hw_execution_record_all_d", "soyoung_dw.dwd_ord_order_qy_total_execution_record_all_d", "soyoung_dw.dwd_ord_order_qzy_fact_all_d", "soyoung_dw.dwd_ord_order_qzy_settlement_fact_all_d", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_d", "soyoung_dw.dwd_qy_sc_product_entry_exit_detail_all_h", "soyoung_dw.dwd_qy_sc_receive_ware_detail_all_d", "soyoung_dw.dwd_qy_sc_restock_apply_detail_all_d", "soyoung_dw.dwd_qy_ware_restock_summary_detail_all_d", "soyoung_dw.dwd_qy_ware_stock_detail_info_all_d"], "dws": ["soyoung_dw.dws_inp_private_oneid_merge_topic", "soyoung_dw.dws_opt_qy_bus_ware_stock_stats_all_d", "soyoung_dw.dws_opt_qy_core_summary_all_d", "soyoung_dw.dws_opt_qy_finance_warehouse_income_diff_all_d", "soyoung_dw.dws_opt_qy_gross_margin_stats_all_d", "soyoung_dw.dws_opt_qy_gross_margin_stats_all_h", "soyoung_dw.dws_opt_qy_ord_execution_topic_all_d", "soyoung_dw.dws_opt_qy_ord_hw_execution_topic_all_d", "soyoung_dw.dws_opt_qy_tenant_topic_d", "soyoung_dw.dws_qy_finance_crm_execution_cost_log_all_d", "soyoung_dw.dws_qy_finance_crm_execution_income_log_all_d", "soyoung_dw.dws_qy_sc_financial_pss_stats_all_m", "soyoung_dw.dws_qy_sc_financial_pss_stats_m", "soyoung_dw.dws_qy_sc_ware_stock_stats_all_d", "soyoung_dw.dws_qy_ware_entry_exit_stats_all_d"], "dm": ["soyoung_analysis.dm_liansuo_user_info_key", "soyoung_analysis.dm_opt_qy_robot_income_rank", "soyoung_analysis.dm_opt_qy_robot_income_rank_month", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant", "soyoung_analysis.dm_opt_qy_robot_income_rank_tenant_month", "soyoung_dw.dm_db_groupbuy_tb_ns_order_stat", "soyoung_dw.dm_db_store_tb_crm_per_data_caliber_all_d", "soyoung_dw.dm_feishu_qy_core_kpi_all_d", "soyoung_dw.dm_income_analysis_qy_to_feishu_d", "soyoung_dw.dm_income_analysis_to_feishu_gross_margin_stat_d", "soyoung_dw.dm_income_analysis_to_feishu_hw_gross_margin_stat_d", "soyoung_dw.dm_income_analysis_to_feishu_performance_stat_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_h", "soyoung_dw.dm_income_analysis_to_feishu_qy_h_v2", "soyoung_dw.dm_income_analysis_to_feishu_qy_hospital_d", "soyoung_dw.dm_income_analysis_to_feishu_qy_market_d", "soyoung_dw.dm_income_analysis_to_feishu_stock_stats_d", "soyoung_dw.dm_income_analysis_to_feishu_sy_d", "soyoung_dw.dm_inp_private_user_addc_fact_all_d", "soyoung_dw.dm_inp_qy_mt_customer_stat_all_d", "soyoung_dw.dm_opt_core_first_exe_customer_holo_flink_all", "soyoung_dw.dm_opt_qy_activity_old_bring_new_kpi_all_d", "soyoung_dw.dm_opt_qy_area_standard_info_m_all", "soyoung_dw.dm_opt_qy_area_tenant_resource_stats_all_d", "soyoung_dw.dm_opt_qy_business_kpi_achievement_mtd_d", "soyoung_dw.dm_opt_qy_channel_roi_stat_all_d", "soyoung_dw.dm_opt_qy_consultant_membership_stat_m_all_d", "soyoung_dw.dm_opt_qy_consultant_monitor_all_d", "soyoung_dw.dm_opt_qy_core_city_monitor_d", "soyoung_dw.dm_opt_qy_core_country_monitor_d", "soyoung_dw.dm_opt_qy_core_hospital_monitor_d", "soyoung_dw.dm_opt_qy_core_product_monitor_d", "soyoung_dw.dm_opt_qy_core_staff_monitor_d", "soyoung_dw.dm_opt_qy_coupon_operation_finance_stats", "soyoung_dw.dm_opt_qy_crm_per_month_tenant_gather_m", "soyoung_dw.dm_opt_qy_daily_monitor_all_d", "soyoung_dw.dm_opt_qy_device_exe_stat_all_d", "soyoung_dw.dm_opt_qy_doctor_injection_exe_all", "soyoung_dw.dm_opt_qy_exe_target_d", "soyoung_dw.dm_opt_qy_execution_order_up_report_m_all", "soyoung_dw.dm_opt_qy_execution_stat_target_all_d", "soyoung_dw.dm_opt_qy_hw_report_info_all_d", "soyoung_dw.dm_opt_qy_market_info_d", "soyoung_dw.dm_opt_qy_medicare_detail_all_d", "soyoung_dw.dm_opt_qy_mt_report_d", "soyoung_dw.dm_opt_qy_old_bring_new_city_details_label_all_d", "soyoung_dw.dm_opt_qy_old_bring_new_city_statistics_all_d", "soyoung_dw.dm_opt_qy_old_bring_new_cost_all_d", "soyoung_dw.dm_opt_qy_ord_execution_data_comparison_all_d", "soyoung_dw.dm_opt_qy_ord_execution_stats_all_d", "soyoung_dw.dm_opt_qy_ord_execution_tenant_vs_mon_stats_all_d", "soyoung_dw.dm_opt_qy_sku_operation_finance_stats_d", "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d", "soyoung_dw.dm_opt_qy_sphere_tenant_manage_monitor_d_temp", "soyoung_dw.dm_opt_qy_staff_monitor_d", "soyoung_dw.dm_opt_qy_staff_tenant_monitor_d", "soyoung_dw.dm_opt_qy_tenant_alert_info_all_d", "soyoung_dw.dm_opt_qy_tenant_evaluate_stat_all_d", "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d", "soyoung_dw.dm_opt_qy_tenant_resource_stats_all_d_mid", "soyoung_dw.dm_opt_qy_tenant_resource_stats_m_all_d", "soyoung_dw.dm_opt_qy_tenant_service_stat_all_d", "soyoung_dw.dm_opt_qy_tenant_standard_info_m_all", "soyoung_dw.dm_opt_qy_tenant_stats_vs_with_benchmark_all_d", "soyoung_dw.dm_opt_qy_tenant_stats_with_benchmark_all_d", "soyoung_dw.dm_opt_qy_user_channel_stat_all", "soyoung_dw.dm_opt_qy_user_execution_record_all_d", "soyoung_dw.dm_opt_qy_user_execution_record_all_d_doris", "soyoung_dw.dm_opt_qy_user_hw_execution_record_all_d", "soyoung_dw.dm_opt_qy_user_monitor_d", "soyoung_dw.dm_opt_qy_user_satisfaction_monitor_all_d", "soyoung_dw.dm_opt_qy_zm_tenant_report_all", "soyoung_dw.dm_opt_qzy_finance_dashboard_d", "soyoung_dw.dm_opt_second_channel_data_board_all_d", "soyoung_dw.dm_opt_sy_activity_board_data_all_d", "soyoung_dw.dm_opt_sy_top_board_data_all_d", "soyoung_dw.dm_opt_sy_total_board_data_all_d", "soyoung_dw.dm_ord_order_consultant_exe_num_d", "soyoung_dw.dm_persona_package_strategy_monitor_d", "soyoung_dw.dm_qy_item_system_sku_product_stats_all_d", "soyoung_dw.dm_qy_opt_customer_product_stats_all_d", "soyoung_dw.dm_qy_user_channel_target_result_all", "soyoung_dw.dm_ware_tenant_stock_stats_all_d"]}, "bold_tables": ["soyoung_dw.dm_income_analysis_to_feishu_qy_h", "soyoung_dw.dm_income_analysis_to_feishu_qy_h_v2", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_h", "soyoung_dw.dws_opt_qy_gross_margin_stats_all_h", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_c_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_d_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_stock_m_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_store_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_vendor_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_c_ware_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_sys_bill_all_d", "soyoung_dw.ods_db_xy_erp_cloud_pro_sys_business_all_d"], "core_table": "soyoung_dw.dwd_ord_order_qy_execution_record_cost_all_d", "stats": {"total_nodes": 146, "total_edges": 189, "bold_count": 13, "layers": {"ods": 14, "dim": 7, "dwd": 17, "dws": 15, "dm": 84}}};
+
+const nodes = DATA.nodes;
+const edges = DATA.edges;
+const layerNodes = DATA.layer_nodes;
+const boldSet = new Set(DATA.bold_tables);
+const coreTable = DATA.core_table;
+
+const LAYER_ORDER = ['ods', 'dim', 'dwd', 'dws', 'dm'];
+const LAYER_COLORS = {
+  ods: '#6366f1', dim: '#8b5cf6', dwd: '#3b82f6',
+  dws: '#06b6d4', dm: '#10b981'
+};
+const LAYER_LABELS = {
+  ods: 'ODS 原始数据层', dim: 'DIM 维度层', dwd: 'DWD 明细层',
+  dws: 'DWS 汇总层', dm: 'DM 集市层'
+};
+
+// Stats
+document.getElementById('stat-nodes').textContent = DATA.stats.total_nodes;
+document.getElementById('stat-edges').textContent = DATA.stats.total_edges;
+document.getElementById('stat-bold').textContent = DATA.stats.bold_count;
+
+// ===== Layout =====
+const svg = document.getElementById('lineage');
+const NODE_W = 180;
+const NODE_H = 22;
+const LAYER_GAP = 140;
+const NODE_GAP = 6;
+const MARGIN = { top: 40, left: 120, right: 40, bottom: 40 };
+
+// Calculate positions
+let maxLayerWidth = 0;
+LAYER_ORDER.forEach(layer => {
+  const count = layerNodes[layer].length;
+  const w = count * (NODE_W + NODE_GAP) - NODE_GAP;
+  if (w > maxLayerWidth) maxLayerWidth = w;
+});
+
+const svgW = Math.max(maxLayerWidth + MARGIN.left + MARGIN.right, window.innerWidth);
+const svgH = LAYER_ORDER.length * LAYER_GAP + MARGIN.top + MARGIN.bottom + 60;
+
+svg.setAttribute('width', svgW);
+svg.setAttribute('height', svgH);
+svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+
+// Position nodes
+const nodePos = {};  // table -> {x, y, w, h, layer}
+
+LAYER_ORDER.forEach((layer, li) => {
+  const tbls = layerNodes[layer];
+  const count = tbls.length;
+  const totalW = count * (NODE_W + NODE_GAP) - NODE_GAP;
+  const startX = MARGIN.left + (maxLayerWidth - totalW) / 2;
+  const y = MARGIN.top + li * LAYER_GAP + 30;
+
+  tbls.forEach((tbl, ti) => {
+    nodePos[tbl] = {
+      x: startX + ti * (NODE_W + NODE_GAP),
+      y: y,
+      w: NODE_W,
+      h: NODE_H,
+      layer: layer
+    };
+  });
+});
+
+// ===== Render =====
+function render() {
+  let html = '';
+
+  // Defs for arrow markers
+  html += '<defs>';
+  LAYER_ORDER.forEach(layer => {
+    html += `<marker id="arrow-${layer}" viewBox="0 0 10 7" refX="10" refY="3.5"
+      markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0 0, 10 3.5, 0 7" fill="${LAYER_COLORS[layer]}" opacity="0.4"/>
+    </marker>`;
+  });
+  html += '</defs>';
+
+  // Layer backgrounds and labels
+  LAYER_ORDER.forEach((layer, li) => {
+    const y = MARGIN.top + li * LAYER_GAP + 10;
+    const h = NODE_H + 40;
+    html += `<rect class="layer-bg" x="${MARGIN.left - 10}" y="${y}" 
+      width="${maxLayerWidth + 20}" height="${h}" rx="8"/>`;
+    html += `<text class="layer-label" x="${MARGIN.left - 10}" y="${y - 4}" 
+      fill="${LAYER_COLORS[layer]}">${LAYER_LABELS[layer]} (${layerNodes[layer].length})</text>`;
+  });
+
+  // Edges (render before nodes so nodes are on top)
+  html += '<g id="edgesGroup">';
+  edges.forEach(([from, to], ei) => {
+    const fp = nodePos[from];
+    const tp = nodePos[to];
+    if (!fp || !tp) return;
+
+    const x1 = fp.x + fp.w / 2;
+    const y1 = fp.y + fp.h;
+    const x2 = tp.x + tp.w / 2;
+    const y2 = tp.y;
+
+    const dy = y2 - y1;
+    const cp1y = y1 + dy * 0.35;
+    const cp2y = y2 - dy * 0.35;
+
+    const fromLayer = fp.layer;
+    const color = LAYER_COLORS[fromLayer] || '#475569';
+
+    html += `<path class="edge-path" id="edge-${ei}" 
+      d="M${x1},${y1} C${x1},${cp1y} ${x2},${cp2y} ${x2},${y2}"
+      stroke="${color}" data-from="${from}" data-to="${to}"
+      marker-end="url(#arrow-${fromLayer})"/>`;
+  });
+  html += '</g>';
+
+  // Nodes
+  html += '<g id="nodesGroup">';
+  Object.entries(nodePos).forEach(([tbl, pos]) => {
+    const info = nodes[tbl];
+    if (!info) return;
+    const isBold = boldSet.has(tbl);
+    const isCore = tbl === coreTable;
+    const layerColor = LAYER_COLORS[pos.layer] || '#475569';
+
+    let classes = 'node-group';
+    if (isBold) classes += ' node-bold';
+    if (isCore) classes += ' node-core';
+
+    const fillColor = isCore ? 'rgba(74,222,128,0.12)' :
+                      isBold ? 'rgba(245,158,11,0.1)' :
+                      'rgba(255,255,255,0.04)';
+    const strokeColor = isCore ? '#4ade80' :
+                        isBold ? '#f59e0b' : layerColor;
+
+    const shortName = info.short_name;
+    // Truncate if too long
+    const displayName = shortName.length > 26 ? shortName.substring(0, 24) + '..' : shortName;
+
+    html += `<g class="${classes}" data-table="${tbl}" 
+      onmouseenter="showTooltip(event, '${tbl}')" 
+      onmouseleave="hideTooltip()"
+      onclick="selectNode('${tbl}')">
+      <rect class="node-rect" x="${pos.x}" y="${pos.y}" width="${pos.w}" height="${pos.h}"
+        fill="${fillColor}" stroke="${strokeColor}"/>
+      <text class="node-text" x="${pos.x + 6}" y="${pos.y + 15}">${displayName}</text>`;
+    
+    // Add star icon for core table
+    if (isCore) {
+      html += `<text x="${pos.x + pos.w - 18}" y="${pos.y + 16}" font-size="12" fill="#4ade80">★</text>`;
+    } else if (isBold) {
+      html += `<text x="${pos.x + pos.w - 18}" y="${pos.y + 16}" font-size="10" fill="#f59e0b">◆</text>`;
+    }
+    
+    html += '</g>';
+  });
+  html += '</g>';
+
+  svg.innerHTML = html;
+}
+
+render();
+
+// ===== Interactions =====
+let selectedNode = null;
+
+function getConnected(tableId, direction) {
+  const result = new Set();
+  const queue = [tableId];
+  const visited = new Set();
+  
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (visited.has(current)) continue;
+    visited.add(current);
+    result.add(current);
+    
+    if (direction === 'down' || direction === 'both') {
+      edges.forEach(([from, to]) => {
+        if (from === current && !visited.has(to)) queue.push(to);
+      });
+    }
+    if (direction === 'up' || direction === 'both') {
+      edges.forEach(([from, to]) => {
+        if (to === current && !visited.has(from)) queue.push(from);
+      });
+    }
+  }
+  return result;
+}
+
+function highlightPath(tableId) {
+  const connected = getConnected(tableId, 'both');
+  
+  // Dim all nodes
+  document.querySelectorAll('.node-group').forEach(g => {
+    const tbl = g.getAttribute('data-table');
+    if (connected.has(tbl)) {
+      g.classList.add('highlighted');
+      g.classList.remove('dimmed');
+    } else {
+      g.classList.remove('highlighted');
+      g.classList.add('dimmed');
+    }
+  });
+  
+  // Dim/highlight edges
+  document.querySelectorAll('.edge-path').forEach(p => {
+    const from = p.getAttribute('data-from');
+    const to = p.getAttribute('data-to');
+    if (connected.has(from) && connected.has(to)) {
+      p.classList.add('highlighted');
+      p.classList.remove('dimmed');
+    } else {
+      p.classList.remove('highlighted');
+      p.classList.add('dimmed');
+    }
+  });
+}
+
+function resetHighlight() {
+  document.querySelectorAll('.node-group').forEach(g => {
+    g.classList.remove('highlighted', 'dimmed');
+  });
+  document.querySelectorAll('.edge-path').forEach(p => {
+    p.classList.remove('highlighted', 'dimmed');
+  });
+}
+
+function selectNode(tableId) {
+  selectedNode = tableId;
+  highlightPath(tableId);
+  showInfoPanel(tableId);
+}
+
+function showInfoPanel(tableId) {
+  const info = nodes[tableId];
+  if (!info) return;
+  
+  const panel = document.getElementById('infoPanel');
+  const content = document.getElementById('infoPanelContent');
+  
+  const layerName = LAYER_LABELS[info.layer] || info.layer;
+  const layerColor = LAYER_COLORS[info.layer] || '#475569';
+  
+  let badges = `<span class="info-badge" style="background:${layerColor}22; color:${layerColor}; border:1px solid ${layerColor}44">${info.layer.toUpperCase()}</span>`;
+  if (info.is_bold) badges += '<span class="info-badge" style="background:rgba(245,158,11,0.15); color:#f59e0b; border:1px solid rgba(245,158,11,0.3)">关键表</span>';
+  if (info.is_core) badges += '<span class="info-badge" style="background:rgba(74,222,128,0.15); color:#4ade80; border:1px solid rgba(74,222,128,0.3)">核心表</span>';
+  
+  // Get upstream and downstream tables
+  const upstream = [];
+  const downstream = [];
+  edges.forEach(([from, to]) => {
+    if (to === tableId) upstream.push(from);
+    if (from === tableId) downstream.push(to);
+  });
+  
+  let html = `
+    <div class="info-title">${info.short_name}</div>
+    <div class="info-subtitle">${tableId}</div>
+    <div>${badges}</div>
+    <div style="margin-top:12px; font-size:12px; color:#8b95a5;">
+      上游: ${info.upstream_count} 表 &nbsp;|&nbsp; 下游: ${info.downstream_count} 表
+    </div>
+  `;
+  
+  if (upstream.length > 0) {
+    html += `<div class="info-section"><h3>上游来源 (${upstream.length})</h3><ul class="info-list">`;
+    upstream.forEach(t => {
+      const ni = nodes[t];
+      const cls = ni?.is_core ? 'core-table' : ni?.is_bold ? 'bold-table' : '';
+      html += `<li class="${cls}" onclick="selectNode('${t}')">${ni?.short_name || t}</li>`;
+    });
+    html += '</ul></div>';
+  }
+  
+  if (downstream.length > 0) {
+    html += `<div class="info-section"><h3>下游去向 (${downstream.length})</h3><ul class="info-list">`;
+    downstream.forEach(t => {
+      const ni = nodes[t];
+      const cls = ni?.is_core ? 'core-table' : ni?.is_bold ? 'bold-table' : '';
+      html += `<li class="${cls}" onclick="selectNode('${t}')">${ni?.short_name || t}</li>`;
+    });
+    html += '</ul></div>';
+  }
+  
+  // Full lineage path
+  const allConnected = getConnected(tableId, 'both');
+  allConnected.delete(tableId);
+  if (allConnected.size > 0) {
+    html += `<div class="info-section"><h3>完整链路 (${allConnected.size} 表)</h3><ul class="info-list">`;
+    [...allConnected].sort().forEach(t => {
+      const ni = nodes[t];
+      const cls = ni?.is_core ? 'core-table' : ni?.is_bold ? 'bold-table' : '';
+      const layerTag = ni ? `[${ni.layer.toUpperCase()}]` : '';
+      html += `<li class="${cls}" onclick="selectNode('${t}')">${layerTag} ${ni?.short_name || t}</li>`;
+    });
+    html += '</ul></div>';
+  }
+  
+  content.innerHTML = html;
+  panel.classList.add('open');
+}
+
+function closePanel() {
+  document.getElementById('infoPanel').classList.remove('open');
+  selectedNode = null;
+  resetHighlight();
+}
+
+// Tooltip
+function showTooltip(event, tableId) {
+  const info = nodes[tableId];
+  if (!info) return;
+  const tt = document.getElementById('tooltip');
+  document.getElementById('tt-name').textContent = info.short_name;
+  document.getElementById('tt-meta').innerHTML = 
+    `${info.layer.toUpperCase()} | 上游 ${info.upstream_count} | 下游 ${info.downstream_count}` +
+    (info.is_bold ? ' | <span style="color:#f59e0b">关键表</span>' : '') +
+    (info.is_core ? ' | <span style="color:#4ade80">核心表</span>' : '');
+  tt.style.display = 'block';
+  tt.style.left = (event.clientX + 16) + 'px';
+  tt.style.top = (event.clientY + 16) + 'px';
+}
+
+function hideTooltip() {
+  document.getElementById('tooltip').style.display = 'none';
+}
+
+// Search
+document.getElementById('searchInput').addEventListener('input', function(e) {
+  const query = e.target.value.toLowerCase().trim();
+  if (!query) {
+    resetHighlight();
+    return;
+  }
+  
+  const matched = new Set();
+  Object.keys(nodes).forEach(tbl => {
+    if (tbl.toLowerCase().includes(query)) matched.add(tbl);
+  });
+  
+  if (matched.size === 0) {
+    document.querySelectorAll('.node-group').forEach(g => g.classList.add('dimmed'));
+    document.querySelectorAll('.edge-path').forEach(p => p.classList.add('dimmed'));
+    return;
+  }
+  
+  document.querySelectorAll('.node-group').forEach(g => {
+    const tbl = g.getAttribute('data-table');
+    if (matched.has(tbl)) {
+      g.classList.add('highlighted');
+      g.classList.remove('dimmed');
+    } else {
+      g.classList.remove('highlighted');
+      g.classList.add('dimmed');
+    }
+  });
+  document.querySelectorAll('.edge-path').forEach(p => {
+    const from = p.getAttribute('data-from');
+    const to = p.getAttribute('data-to');
+    if (matched.has(from) || matched.has(to)) {
+      p.classList.remove('dimmed');
+      p.classList.add('highlighted');
+    } else {
+      p.classList.add('dimmed');
+      p.classList.remove('highlighted');
+    }
+  });
+});
+
+// Control buttons
+function resetView() {
+  closePanel();
+  resetHighlight();
+  document.getElementById('searchInput').value = '';
+  document.getElementById('btnCore').classList.remove('active');
+  document.getElementById('btnBold').classList.remove('active');
+}
+
+function highlightCore() {
+  const btn = document.getElementById('btnCore');
+  if (btn.classList.contains('active')) {
+    resetView();
+    return;
+  }
+  document.getElementById('btnBold').classList.remove('active');
+  btn.classList.add('active');
+  selectNode(coreTable);
+}
+
+function highlightBold() {
+  const btn = document.getElementById('btnBold');
+  if (btn.classList.contains('active')) {
+    resetView();
+    return;
+  }
+  document.getElementById('btnCore').classList.remove('active');
+  btn.classList.add('active');
+  
+  // Highlight all bold tables and their connections
+  const allConnected = new Set();
+  boldSet.forEach(tbl => {
+    const conn = getConnected(tbl, 'both');
+    conn.forEach(c => allConnected.add(c));
+  });
+  
+  document.querySelectorAll('.node-group').forEach(g => {
+    const tbl = g.getAttribute('data-table');
+    if (allConnected.has(tbl)) {
+      g.classList.add('highlighted');
+      g.classList.remove('dimmed');
+    } else {
+      g.classList.remove('highlighted');
+      g.classList.add('dimmed');
+    }
+  });
+  document.querySelectorAll('.edge-path').forEach(p => {
+    const from = p.getAttribute('data-from');
+    const to = p.getAttribute('data-to');
+    if (allConnected.has(from) && allConnected.has(to)) {
+      p.classList.add('highlighted');
+      p.classList.remove('dimmed');
+    } else {
+      p.classList.add('dimmed');
+      p.classList.remove('highlighted');
+    }
+  });
+}
+
+function fitToScreen() {
+  const canvas = document.getElementById('canvas');
+  const scaleX = window.innerWidth / svgW;
+  const scaleY = window.innerHeight / svgH;
+  const scale = Math.min(scaleX, scaleY) * 0.95;
+  svg.style.transform = `scale(${scale})`;
+  svg.style.transformOrigin = 'top left';
+}
+
+// Click on background to deselect
+svg.addEventListener('click', function(e) {
+  if (e.target === svg) {
+    closePanel();
+  }
+});
+
+// Keyboard shortcut: Escape to reset
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') resetView();
+});
+
+// Auto-fit on load
+setTimeout(fitToScreen, 100);
+</script>
+</body>
+</html>
