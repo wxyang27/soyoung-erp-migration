@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ERP迁移 - 核心表血缘分析</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;background:#f0f2f5;color:#1d1d1f;height:100vh;overflow:hidden}
+
+/* ---- Header ---- */
+.header{background:#fff;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e0e0e0;z-index:20;position:relative}
+.header h1{font-size:16px;font-weight:600;color:#1a1a1a;white-space:nowrap}
+.header h1 span{color:#00b578;margin-right:6px}
+.controls{display:flex;gap:8px;align-items:center}
+.search-box{padding:5px 12px;border:1px solid #d9d9d9;border-radius:6px;font-size:13px;width:200px;outline:none;transition:border-color .2s}
+.search-box:focus{border-color:#00b578}
+.legend{display:flex;gap:10px;font-size:11px;color:#666;align-items:center}
+.legend-item{display:flex;align-items:center;gap:3px}
+.legend-dot{width:10px;height:10px;border-radius:2px}
+.stats-bar{font-size:11px;color:#999;padding:6px 24px;background:#fafafa;border-bottom:1px solid #eee;display:flex;gap:16px}
+.stats-bar b{color:#555}
+
+/* ---- Main ---- */
+.main{position:relative;height:calc(100vh - 80px);overflow:auto}
+.content{display:flex;align-items:flex-start;gap:0;padding:20px 16px 40px;min-width:fit-content;position:relative}
+.col{display:flex;flex-direction:column;align-items:center;flex-shrink:0}
+.col-title{font-size:11px;font-weight:700;color:#999;letter-spacing:1.5px;margin-bottom:10px;text-transform:uppercase;padding:3px 10px;background:#f5f5f5;border-radius:4px}
+.node-group{display:flex;flex-direction:column;gap:6px;align-items:center}
+
+/* ---- Node ---- */
+.node{width:210px;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:11px;border:2px solid transparent;transition:all .15s;position:relative;text-align:center;line-height:1.3;user-select:none}
+.node:hover{transform:translateY(-1px);filter:brightness(.96)}
+.node .tname{font-weight:600;word-break:break-all;color:#1a1a1a}
+.node .tdesc{font-size:10px;color:#888;margin-top:2px}
+.node.dimmed{opacity:.08!important;pointer-events:none}
+.node.highlighted{border-color:#ff6b35!important;box-shadow:0 0 0 1px rgba(255,107,53,.3)}
+.node.selected{border-color:#1677ff!important;box-shadow:0 0 0 2px rgba(22,119,255,.25)}
+
+/* Layer colors */
+.node.ods-xy{background:#e6f4ea;border-color:#52c41a}
+.node.ods-cw{background:#fff7e6;border-color:#fa8c16}
+.node.dim{background:#e6f7ff;border-color:#1890ff}
+.node.dwd{background:#f9f0ff;border-color:#722ed1}
+.node.dws{background:#fff0f6;border-color:#eb2f96}
+.node.dm{background:#fff1f0;border-color:#fa541c}
+.node.core{background:linear-gradient(135deg,#fff1f0,#ffe7d6);border-color:#ff4d4f;width:230px}
+.node.core .tname{color:#cf1322;font-size:12px}
+
+/* ---- Gap between ODS sub-groups ---- */
+.group-gap{height:16px}
+.group-label{font-size:9px;color:#aaa;margin-bottom:4px;font-weight:500;letter-spacing:.5px}
+
+/* ---- SVG edges ---- */
+.edges-svg{position:absolute;top:0;left:0;pointer-events:none;z-index:1}
+.edge-path{fill:none;stroke:#c8c8c8;stroke-width:1.4;transition:stroke .15s,stroke-width .15s,opacity .15s}
+.edge-path.highlighted{stroke:#ff6b35;stroke-width:2.5;opacity:1!important}
+.edge-path.dimmed{opacity:.04}
+.edge-path.core-link{stroke:#ff4d4f;stroke-dasharray:6 3}
+.edge-path.core-link.highlighted{stroke:#ff4d4f;stroke-width:2.5;stroke-dasharray:none}
+
+/* ---- Info panel ---- */
+.info-panel{position:fixed;right:16px;bottom:16px;background:#fff;border:1px solid #e8e8e8;border-radius:10px;padding:16px;width:320px;z-index:30;box-shadow:0 4px 20px rgba(0,0,0,.08);display:none;max-height:50vh;overflow-y:auto}
+.info-panel.visible{display:block}
+.info-panel h3{font-size:13px;font-weight:600;margin-bottom:6px;word-break:break-all}
+.info-panel .tag{display:inline-block;padding:1px 8px;border-radius:4px;font-size:10px;font-weight:500;margin-bottom:8px}
+.info-panel .section{margin-top:8px}
+.info-panel .section-title{font-size:11px;font-weight:600;color:#999;margin-bottom:4px}
+.info-panel .rel-item{font-size:11px;padding:2px 0;color:#555;display:flex;align-items:center;gap:4px}
+.info-panel .rel-item::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;flex-shrink:0}
+.info-panel .rel-item.up::before{background:#1890ff}
+.info-panel .rel-item.down::before{background:#ff6b35}
+.close-btn{position:absolute;top:8px;right:10px;background:none;border:none;font-size:16px;cursor:pointer;color:#999}
+.close-btn:hover{color:#333}
+
+/* ---- Responsive helper ---- */
+@media(max-width:1400px){.node{width:170px;font-size:10px}.node.core{width:190px}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1><span>&#9670;</span>ERP迁移血缘分析 &middot; 核心表追踪</h1>
+  <div class="controls">
+    <input class="search-box" type="text" placeholder="搜索表名或描述..." id="searchInput">
+    <button onclick="resetView()" style="padding:5px 12px;border:1px solid #d9d9d9;border-radius:6px;background:#fff;cursor:pointer;font-size:12px">重置</button>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#52c41a"></div>ODS-ERP</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#fa8c16"></div>ODS-财务</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#1890ff"></div>DIM</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#722ed1"></div>DWD</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#eb2f96"></div>DWS</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#fa541c"></div>DM</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ff4d4f"></div>核心</div>
+    </div>
+  </div>
+</div>
+<div class="stats-bar" id="statsBar"></div>
+
+<div class="main" id="mainArea">
+  <svg class="edges-svg" id="edgesSvg"></svg>
+  <div class="content" id="content"></div>
+</div>
+
+<div class="info-panel" id="infoPanel">
+  <button class="close-btn" onclick="closePanel()">&times;</button>
+  <h3 id="panelTitle"></h3>
+  <div id="panelBody"></div>
+</div>
+
+<script>
+// ==================== DATA ====================
+const LAYERS = ['ODS','DIM','DWD','DWS','DM','CORE'];
+
+const nodes = [
+  // ODS - xy_erp_cloud
+  {id:'ods_c_stock_m', name:'ods_db_xy_erp_cloud_pro_c_stock_m_all_d', short:'c_stock_m', layer:'ODS', group:'xy', desc:'物料库存月快照'},
+  {id:'ods_c_stock_d', name:'ods_db_xy_erp_cloud_pro_c_stock_d_all_d', short:'c_stock_d', layer:'ODS', group:'xy', desc:'物料库存日快照'},
+  {id:'ods_c_ware', name:'ods_db_xy_erp_cloud_pro_c_ware_all_d', short:'c_ware', layer:'ODS', group:'xy', desc:'仓库信息'},
+  {id:'ods_c_vendor', name:'ods_db_xy_erp_cloud_pro_c_vendor_all_d', short:'c_vendor', layer:'ODS', group:'xy', desc:'供应商信息'},
+  {id:'ods_c_store', name:'ods_db_xy_erp_cloud_pro_c_store_all_d', short:'c_store', layer:'ODS', group:'xy', desc:'门店信息'},
+  {id:'ods_sys_bill', name:'ods_db_xy_erp_cloud_pro_sys_bill_all_d', short:'sys_bill', layer:'ODS', group:'xy', desc:'单据配置'},
+  {id:'ods_sys_business', name:'ods_db_xy_erp_cloud_pro_sys_business_all_d', short:'sys_business', layer:'ODS', group:'xy', desc:'业务类型配置'},
+  {id:'ods_c_stock_detail', name:'ods_db_xy_erp_cloud_pro_c_stock_detail_all_d', short:'c_stock_detail', layer:'ODS', group:'xy', desc:'库存明细'},
+  // ODS - financial_cw
+  {id:'ods_base_market', name:'ods_db_financial_cw_base_market_all_d', short:'base_market', layer:'ODS', group:'cw', desc:'市场基础信息'},
+  {id:'ods_base_market_type', name:'ods_db_financial_cw_base_market_type_all_d', short:'base_market_type', layer:'ODS', group:'cw', desc:'市场类型'},
+  {id:'ods_base_finance', name:'ods_db_financial_cw_base_finance_all_d', short:'base_finance', layer:'ODS', group:'cw', desc:'财务基础信息'},
+  {id:'ods_warehouse_product_d', name:'ods_db_financial_cw_warehouse_product_all_d', short:'warehouse_product_d', layer:'ODS', group:'cw', desc:'仓库产品(日)'},
+  {id:'ods_warehouse_product_h', name:'ods_db_financial_cw_warehouse_product_all_h', short:'warehouse_product_h', layer:'ODS', group:'cw', desc:'仓库产品(时)'},
+  {id:'ods_payment_online', name:'ods_db_financial_cw_payment_online_all_d', short:'payment_online', layer:'ODS', group:'cw', desc:'在线支付'},
+  {id:'ods_warehouse_consistent', name:'ods_db_financial_cw_warehouse_consistent_all_d', short:'warehouse_consistent', layer:'ODS', group:'cw', desc:'仓库一致性'},
+  {id:'ods_ns_youxiang_cost', name:'ods_db_financial_cw_ns_youxiang_cost_all_d', short:'ns_youxiang_cost', layer:'ODS', group:'cw', desc:'邮箱成本'},
+  {id:'ods_ns_fam_asset', name:'ods_db_financial_cw_ns_fam_asset_all_d', short:'ns_fam_asset', layer:'ODS', group:'cw', desc:'固定资产'},
+  {id:'ods_entry_exit_d', name:'ods_db_financial_cw_warehouse_entry_exit_detail_all_d', short:'entry_exit_detail_d', layer:'ODS', group:'cw', desc:'出入库明细(日)'},
+  {id:'ods_entry_exit_h', name:'ods_db_financial_cw_warehouse_entry_exit_detail_all_h', short:'entry_exit_detail_h', layer:'ODS', group:'cw', desc:'出入库明细(时)'},
+  // DIM
+  {id:'dim_ware', name:'dim_qy_sc_ware_info_all_d', short:'dim_ware_info', layer:'DIM', group:'', desc:'仓库维度信息'},
+  {id:'dim_warehouse_product', name:'dim_qy_sc_warehouse_product_info_all_d', short:'dim_warehouse_product', layer:'DIM', group:'', desc:'仓库产品维度'},
+  {id:'dim_vendor', name:'dim_qy_sc_vendor_info_all_d', short:'dim_vendor_info', layer:'DIM', group:'', desc:'供应商维度'},
+  {id:'dim_sys_business', name:'dim_qy_sc_sys_business_info_all_d', short:'dim_sys_business', layer:'DIM', group:'', desc:'业务类型维度'},
+  {id:'dim_product_ware', name:'dim_qy_product_ware_relation_all_d', short:'dim_product_ware', layer:'DIM', group:'', desc:'产品仓库关系'},
+  {id:'dim_consistent', name:'dim_qy_warehouse_consistent_all_d', short:'dim_consistent', layer:'DIM', group:'', desc:'仓库一致性维度'},
+  {id:'dim_stock_detail', name:'dim_qy_ware_stock_detail_all_d', short:'dim_stock_detail', layer:'DIM', group:'', desc:'库存明细维度'},
+  // DWD
+  {id:'dwd_stock', name:'dwd_qy_ware_stock_detail_info_all_d', short:'dwd_stock_detail', layer:'DWD', group:'', desc:'库存明细事实表'},
+  {id:'dwd_entry_exit', name:'dwd_qy_sc_product_entry_exit_detail_all_d', short:'dwd_entry_exit', layer:'DWD', group:'', desc:'产品出入库明细'},
+  {id:'dwd_execution_cost', name:'dwd_ord_order_qy_execution_record_cost_all_d', short:'dwd_execution_cost', layer:'CORE', group:'', desc:'连锁店执行记录关联耗材消耗 (核心表)'},
+  {id:'dwd_total_execution', name:'dwd_ord_order_qy_total_execution_record_all_d', short:'dwd_total_execution', layer:'DWD', group:'', desc:'总执行记录'},
+  // DWS
+  {id:'dws_stock_stats', name:'dws_opt_qy_bus_ware_stock_stats_all_d', short:'dws_stock_stats', layer:'DWS', group:'', desc:'库存统计'},
+  {id:'dws_margin', name:'dws_opt_qy_gross_margin_stats_all_d', short:'dws_margin_stats', layer:'DWS', group:'', desc:'毛利率统计'},
+  {id:'dws_execution_topic', name:'dws_opt_qy_ord_execution_topic_all_d', short:'dws_execution_topic', layer:'DWS', group:'', desc:'执行主题统计'},
+  {id:'dws_cost_log', name:'dws_qy_finance_crm_execution_cost_log_all_d', short:'dws_cost_log', layer:'DWS', group:'', desc:'执行成本日志'},
+  {id:'dws_income_log', name:'dws_qy_finance_crm_execution_income_log_all_d', short:'dws_income_log', layer:'DWS', group:'', desc:'执行收入日志'},
+  // DM
+  {id:'dm_sku_stats', name:'dm_qy_item_system_sku_product_stats_all_d', short:'dm_sku_product_stats', layer:'DM', group:'', desc:'SKU产品统计'},
+  {id:'dm_finance_stats', name:'dm_opt_qy_sku_operation_finance_stats_d', short:'dm_sku_finance_stats', layer:'DM', group:'', desc:'SKU运营财务统计'},
+  {id:'dm_big_store', name:'big_store_verify_all2', short:'big_store_verify', layer:'DM', group:'', desc:'大门店核销'},
+];
+
+const edges = [
+  // ODS(xy) → DIM
+  {from:'ods_c_ware', to:'dim_ware'},
+  {from:'ods_c_vendor', to:'dim_vendor'},
+  {from:'ods_sys_business', to:'dim_sys_business'},
+  // ODS(xy) → DWD (via intermediate DIM)
+  {from:'ods_c_stock_m', to:'dim_stock_detail'},
+  {from:'ods_c_stock_d', to:'dim_stock_detail'},
+  {from:'ods_c_stock_detail', to:'dim_stock_detail'},
+  {from:'ods_c_store', to:'dwd_stock'},
+  // ODS(cw) → DIM
+  {from:'ods_warehouse_product_d', to:'dim_warehouse_product'},
+  {from:'ods_warehouse_product_h', to:'dim_warehouse_product'},
+  {from:'ods_warehouse_consistent', to:'dim_product_ware'},
+  {from:'ods_warehouse_consistent', to:'dim_consistent'},
+  // ODS(cw) → DWD
+  {from:'ods_entry_exit_d', to:'dwd_entry_exit'},
+  {from:'ods_entry_exit_h', to:'dwd_entry_exit'},
+  // DIM → DIM
+  {from:'dim_ware', to:'dim_warehouse_product'},
+  // DIM → DWD
+  {from:'dim_warehouse_product', to:'dwd_execution_cost'},
+  {from:'dim_vendor', to:'dwd_stock'},
+  {from:'dim_stock_detail', to:'dwd_stock'},
+  {from:'dwd_stock', to:'dws_stock_stats'},
+  // DWD → CORE
+  {from:'dwd_entry_exit', to:'dwd_execution_cost'},
+  // CORE → downstream
+  {from:'dwd_execution_cost', to:'dwd_total_execution'},
+  {from:'dwd_execution_cost', to:'dws_margin'},
+  {from:'dwd_execution_cost', to:'dws_execution_topic'},
+  {from:'dwd_execution_cost', to:'dws_cost_log'},
+  {from:'dwd_execution_cost', to:'dws_income_log'},
+  {from:'dwd_execution_cost', to:'dm_sku_stats'},
+  {from:'dwd_execution_cost', to:'dm_finance_stats'},
+  {from:'dwd_execution_cost', to:'dm_big_store'},
+  // DWS → DM
+  {from:'dws_stock_stats', to:'dm_sku_stats'},
+  // Additional downstream chain
+  {from:'dws_cost_log', to:'dm_finance_stats'},
+  {from:'dws_income_log', to:'dm_finance_stats'},
+];
+
+// ==================== BUILD NODE MAP ====================
+const nodeMap = {};
+nodes.forEach(n => nodeMap[n.id] = n);
+
+// ==================== RENDER ====================
+const layerOrder = ['ODS','DIM','DWD','DWS','DM','CORE'];
+const layerLabel = {ODS:'ODS 源表',DIM:'DIM 维度',DWD:'DWD 明细',DWS:'DWS 汇总',DM:'DM 集市',CORE:'CORE 核心'};
+
+function buildLayout(){
+  const content = document.getElementById('content');
+  content.innerHTML = '';
+  
+  // Group nodes by layer
+  const groups = {};
+  layerOrder.forEach(l => groups[l] = []);
+  nodes.forEach(n => { if(groups[n.layer]) groups[n.layer].push(n); });
+  
+  // Split ODS into sub-groups
+  const odsXy = groups['ODS'].filter(n=>n.group==='xy');
+  const odsCw = groups['ODS'].filter(n=>n.group==='cw');
+  
+  // Build columns
+  layerOrder.forEach((layer,li) => {
+    const col = document.createElement('div');
+    col.className = 'col';
+    col.style.marginLeft = li===0?'0':'12px';
+    
+    const title = document.createElement('div');
+    title.className = 'col-title';
+    title.textContent = layerLabel[layer];
+    col.appendChild(title);
+    
+    if(layer === 'ODS'){
+      // XY sub-group
+      const lbl1 = document.createElement('div');
+      lbl1.className = 'group-label';
+      lbl1.textContent = 'xy_erp_cloud';
+      col.appendChild(lbl1);
+      const g1 = document.createElement('div');
+      g1.className = 'node-group';
+      odsXy.forEach(n => g1.appendChild(createNode(n)));
+      col.appendChild(g1);
+      
+      const gap = document.createElement('div');
+      gap.className = 'group-gap';
+      col.appendChild(gap);
+      
+      // CW sub-group
+      const lbl2 = document.createElement('div');
+      lbl2.className = 'group-label';
+      lbl2.textContent = 'financial_cw';
+      col.appendChild(lbl2);
+      const g2 = document.createElement('div');
+      g2.className = 'node-group';
+      odsCw.forEach(n => g2.appendChild(createNode(n)));
+      col.appendChild(g2);
+    } else {
+      const ng = document.createElement('div');
+      ng.className = 'node-group';
+      groups[layer].forEach(n => ng.appendChild(createNode(n)));
+      col.appendChild(ng);
+    }
+    
+    content.appendChild(col);
+  });
+  
+  // Update stats
+  const odsCount = groups['ODS'].length;
+  const midCount = nodes.length - odsCount - 1;
+  const edgeCount = edges.length;
+  document.getElementById('statsBar').innerHTML = 
+    `<span>重点ODS表: <b>${odsCount}</b></span>` +
+    `<span>中间表: <b>${midCount}</b></span>` +
+    `<span>血缘关系: <b>${edgeCount}</b></span>` +
+    `<span>总节点: <b>${nodes.length}</b></span>` +
+    `<span style="color:#ff4d4f">&#9679; 核心表: dwd_ord_order_qy_execution_record_cost_all_d</span>`;
+}
+
+function createNode(n){
+  const div = document.createElement('div');
+  let cls = 'node ' + n.layer.toLowerCase();
+  if(n.layer==='ODS') cls += n.group==='xy'?' ods-xy':' ods-cw';
+  if(n.layer==='CORE') cls = 'node core';
+  div.className = cls;
+  div.id = 'node-' + n.id;
+  div.dataset.nodeId = n.id;
+  div.innerHTML = `<div class="tname">${n.short}</div><div class="tdesc">${n.desc}</div>`;
+  div.addEventListener('click', (e) => { e.stopPropagation(); selectNode(n.id); });
+  div.addEventListener('mouseenter', () => hoverNode(n.id, true));
+  div.addEventListener('mouseleave', () => hoverNode(n.id, false));
+  return div;
+}
+
+// ==================== EDGES ====================
+function getNodeCenter(id){
+  const el = document.getElementById('node-'+id);
+  if(!el) return null;
+  const r = el.getBoundingClientRect();
+  const main = document.getElementById('mainArea');
+  const mr = main.getBoundingClientRect();
+  return {
+    x: r.left - mr.left + main.scrollLeft + r.width/2,
+    y: r.top - mr.top + main.scrollTop + r.height/2,
+    left: r.left - mr.left + main.scrollLeft,
+    right: r.left - mr.left + main.scrollLeft + r.width,
+    top: r.top - mr.top + main.scrollTop,
+    bottom: r.top - mr.top + main.scrollTop + r.height,
+    width: r.width,
+    height: r.height
+  };
+}
+
+function drawEdges(){
+  const svg = document.getElementById('edgesSvg');
+  const main = document.getElementById('mainArea');
+  const content = document.getElementById('content');
+  const cr = content.getBoundingClientRect();
+  const mr = main.getBoundingClientRect();
+  
+  svg.setAttribute('width', content.scrollWidth + 40);
+  svg.setAttribute('height', content.scrollHeight + 40);
+  svg.style.width = (content.scrollWidth + 40) + 'px';
+  svg.style.height = (content.scrollHeight + 40) + 'px';
+  
+  svg.innerHTML = '<defs>' +
+    '<marker id="arr" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="7" markerHeight="5" orient="auto"><path d="M0 0L10 3L0 6z" fill="#c8c8c8"/></marker>' +
+    '<marker id="arr-hl" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="7" markerHeight="5" orient="auto"><path d="M0 0L10 3L0 6z" fill="#ff6b35"/></marker>' +
+    '<marker id="arr-core" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="7" markerHeight="5" orient="auto"><path d="M0 0L10 3L0 6z" fill="#ff4d4f"/></marker>' +
+    '</defs>';
+  
+  edges.forEach((e,i) => {
+    const from = getNodeCenter(e.from);
+    const to = getNodeCenter(e.to);
+    if(!from || !to) return;
+    
+    const x1 = from.right;
+    const y1 = from.y;
+    const x2 = to.left - 8;
+    const y2 = to.y;
+    
+    const dx = x2 - x1;
+    const cpx = Math.max(dx * 0.4, 30);
+    
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    const d = `M${x1},${y1} C${x1+cpx},${y1} ${x2-cpx},${y2} ${x2},${y2}`;
+    path.setAttribute('d', d);
+    path.setAttribute('data-from', e.from);
+    path.setAttribute('data-to', e.to);
+    
+    let cls = 'edge-path';
+    if(nodeMap[e.to]?.layer === 'CORE' || nodeMap[e.from]?.layer === 'CORE') cls += ' core-link';
+    path.setAttribute('class', cls);
+    path.setAttribute('marker-end', cls.includes('core-link')?'url(#arr-core)':'url(#arr)');
+    
+    svg.appendChild(path);
+  });
+}
+
+// ==================== INTERACTION ====================
+let selectedId = null;
+
+function getConnected(nodeId){
+  const upNodes = new Set();
+  const downNodes = new Set();
+  const relEdges = new Set();
+  
+  // BFS upstream
+  const qUp = [nodeId];
+  const visitedUp = new Set([nodeId]);
+  while(qUp.length){
+    const cur = qUp.shift();
+    edges.forEach(e => {
+      if(e.to === cur && !visitedUp.has(e.from)){
+        visitedUp.add(e.from);
+        upNodes.add(e.from);
+        relEdges.add(e.from+'->'+e.to);
+        qUp.push(e.from);
+      }
+    });
+  }
+  
+  // BFS downstream
+  const qDown = [nodeId];
+  const visitedDown = new Set([nodeId]);
+  while(qDown.length){
+    const cur = qDown.shift();
+    edges.forEach(e => {
+      if(e.from === cur && !visitedDown.has(e.to)){
+        visitedDown.add(e.to);
+        downNodes.add(e.to);
+        relEdges.add(e.from+'->'+e.to);
+        qDown.push(e.to);
+      }
+    });
+  }
+  
+  return {upNodes, downNodes, relEdges, allNodes: new Set([...upNodes, ...downNodes, nodeId])};
+}
+
+function selectNode(nodeId){
+  if(selectedId === nodeId){
+    resetView();
+    return;
+  }
+  selectedId = nodeId;
+  const conn = getConnected(nodeId);
+  
+  // Dim all, highlight connected
+  document.querySelectorAll('.node').forEach(el => {
+    const nid = el.dataset.nodeId;
+    el.classList.remove('highlighted','selected','dimmed');
+    if(nid === nodeId){
+      el.classList.add('selected');
+    } else if(conn.allNodes.has(nid)){
+      el.classList.add('highlighted');
+    } else {
+      el.classList.add('dimmed');
+    }
+  });
+  
+  document.querySelectorAll('.edge-path').forEach(el => {
+    const key = el.getAttribute('data-from')+'->'+el.getAttribute('data-to');
+    el.classList.remove('highlighted','dimmed');
+    if(conn.relEdges.has(key)){
+      el.classList.add('highlighted');
+      el.setAttribute('marker-end','url(#arr-hl)');
+    } else {
+      el.classList.add('dimmed');
+    }
+  });
+  
+  showInfoPanel(nodeId, conn);
+}
+
+function hoverNode(nodeId, entering){
+  if(selectedId) return; // Don't hover-highlight when something is selected
+  if(!entering){
+    document.querySelectorAll('.edge-path').forEach(el => {
+      el.classList.remove('highlighted','dimmed');
+      const isCore = el.classList.contains('core-link');
+      el.setAttribute('marker-end', isCore?'url(#arr-core)':'url(#arr)');
+    });
+    return;
+  }
+  // Light highlight: just this node's direct edges
+  document.querySelectorAll('.edge-path').forEach(el => {
+    if(el.getAttribute('data-from')===nodeId || el.getAttribute('data-to')===nodeId){
+      el.classList.add('highlighted');
+      el.setAttribute('marker-end','url(#arr-hl)');
+    }
+  });
+}
+
+function resetView(){
+  selectedId = null;
+  document.querySelectorAll('.node').forEach(el => {
+    el.classList.remove('highlighted','selected','dimmed');
+  });
+  document.querySelectorAll('.edge-path').forEach(el => {
+    el.classList.remove('highlighted','dimmed');
+    const isCore = el.classList.contains('core-link');
+    el.setAttribute('marker-end', isCore?'url(#arr-core)':'url(#arr)');
+  });
+  document.getElementById('infoPanel').classList.remove('visible');
+  document.getElementById('searchInput').value = '';
+}
+
+function closePanel(){
+  document.getElementById('infoPanel').classList.remove('visible');
+  selectedId = null;
+  resetView();
+}
+
+function showInfoPanel(nodeId, conn){
+  const n = nodeMap[nodeId];
+  const panel = document.getElementById('infoPanel');
+  document.getElementById('panelTitle').textContent = n.name;
+  
+  const layerColors = {ODS:'#52c41a',DIM:'#1890ff',DWD:'#722ed1',DWS:'#eb2f96',DM:'#fa541c',CORE:'#ff4d4f'};
+  const tagColor = layerColors[n.layer]||'#999';
+  
+  // Direct upstream / downstream
+  const directUp = edges.filter(e=>e.to===nodeId).map(e=>nodeMap[e.from]).filter(Boolean);
+  const directDown = edges.filter(e=>e.from===nodeId).map(e=>nodeMap[e.to]).filter(Boolean);
+  
+  let html = `<div class="tag" style="background:${tagColor}22;color:${tagColor}">${n.layer} &middot; ${n.desc}</div>`;
+  
+  if(directUp.length){
+    html += `<div class="section"><div class="section-title">直接上游 (${directUp.length})</div>`;
+    directUp.forEach(u => {
+      html += `<div class="rel-item up">${u.short} <span style="color:#aaa;font-size:10px">${u.desc}</span></div>`;
+    });
+    html += '</div>';
+  }
+  if(directDown.length){
+    html += `<div class="section"><div class="section-title">直接下游 (${directDown.length})</div>`;
+    directDown.forEach(d => {
+      html += `<div class="rel-item down">${d.short} <span style="color:#aaa;font-size:10px">${d.desc}</span></div>`;
+    });
+    html += '</div>';
+  }
+  
+  // Full path count
+  html += `<div class="section"><div class="section-title">全链路</div>`;
+  html += `<div style="font-size:11px;color:#666">上游节点: ${conn.upNodes.size} &middot; 下游节点: ${conn.downNodes.size} &middot; 关联边: ${conn.relEdges.size}</div>`;
+  html += '</div>';
+  
+  document.getElementById('panelBody').innerHTML = html;
+  panel.classList.add('visible');
+}
+
+// ==================== SEARCH ====================
+document.getElementById('searchInput').addEventListener('input', function(){
+  const q = this.value.toLowerCase().trim();
+  if(!q){
+    resetView();
+    return;
+  }
+  selectedId = null;
+  document.querySelectorAll('.node').forEach(el => {
+    const nid = el.dataset.nodeId;
+    const n = nodeMap[nid];
+    const match = n.short.toLowerCase().includes(q) || n.name.toLowerCase().includes(q) || n.desc.includes(q);
+    el.classList.remove('highlighted','selected','dimmed');
+    if(match) el.classList.add('highlighted');
+    else el.classList.add('dimmed');
+  });
+  document.querySelectorAll('.edge-path').forEach(el => el.classList.add('dimmed'));
+  document.getElementById('infoPanel').classList.remove('visible');
+});
+
+// ==================== INIT ====================
+function init(){
+  buildLayout();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      drawEdges();
+    });
+  });
+}
+
+// Click on empty space to reset
+document.getElementById('mainArea').addEventListener('click', function(e){
+  if(e.target === this || e.target.id === 'content' || e.target.tagName === 'svg'){
+    resetView();
+  }
+});
+
+// Redraw on resize/scroll
+window.addEventListener('resize', () => { drawEdges(); });
+document.getElementById('mainArea').addEventListener('scroll', () => { /* edges are in scrollable container, no redraw needed */ });
+
+init();
+</script>
+</body>
+</html>
